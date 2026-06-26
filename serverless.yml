@@ -1,0 +1,203 @@
+service: rimac-appointment
+
+useDotenv: true
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: us-east-1
+  environment:
+    DYNAMODB_TABLE: appointments
+    SNS_TOPIC_ARN: !Ref AppointmentTopic
+    SQS_PE_URL: !Ref SqsPE
+    SQS_CL_URL: !Ref SqsCL
+    SQS_CONFIRMATION_URL: !Ref SqsConfirmation
+    EVENTBRIDGE_BUS: appointment-bus
+    DB_HOST: ${env:DB_HOST, 'localhost'}
+    DB_USER: ${env:DB_USER, 'admin'}
+    DB_PASSWORD: ${env:DB_PASSWORD, 'password'}
+    DB_NAME: ${env:DB_NAME, 'appointments'}
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:PutItem
+            - dynamodb:GetItem
+            - dynamodb:UpdateItem
+            - dynamodb:Query
+            - dynamodb:Scan
+          Resource:
+            - !GetAtt AppointmentsTable.Arn
+            - !Sub "${AppointmentsTable.Arn}/index/*"
+        - Effect: Allow
+          Action:
+            - sns:Publish
+          Resource: !Ref AppointmentTopic
+        - Effect: Allow
+          Action:
+            - sqs:SendMessage
+            - sqs:ReceiveMessage
+            - sqs:DeleteMessage
+            - sqs:GetQueueAttributes
+          Resource:
+            - !GetAtt SqsPE.Arn
+            - !GetAtt SqsCL.Arn
+            - !GetAtt SqsConfirmation.Arn
+        - Effect: Allow
+          Action:
+            - events:PutEvents
+          Resource: !GetAtt AppointmentBus.Arn
+
+plugins:
+  - serverless-plugin-typescript
+
+functions:
+  appointment:
+    handler: src/functions/appointment/handler.handler
+    events:
+      - httpApi:
+          path: /appointments
+          method: POST
+      - httpApi:
+          path: /appointments/{insuredId}
+          method: GET
+      - sqs:
+          arn: !GetAtt SqsConfirmation.Arn
+          batchSize: 1
+
+  appointment_pe:
+    handler: src/functions/appointment_pe/handler.handler
+    events:
+      - sqs:
+          arn: !GetAtt SqsPE.Arn
+          batchSize: 1
+
+  appointment_cl:
+    handler: src/functions/appointment_cl/handler.handler
+    events:
+      - sqs:
+          arn: !GetAtt SqsCL.Arn
+          batchSize: 1
+
+resources:
+  Resources:
+    AppointmentsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: appointments
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: insuredId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+          - AttributeName: insuredId
+            KeyType: RANGE
+        GlobalSecondaryIndexes:
+          - IndexName: insuredId-index
+            KeySchema:
+              - AttributeName: insuredId
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+
+    AppointmentTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: appointment-topic
+
+    SqsPE:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: SQS_PE
+
+    SqsCL:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: SQS_CL
+
+    SqsConfirmation:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: SQS_CONFIRMATION
+
+    SqsPESubscription:
+      Type: AWS::SNS::Subscription
+      Properties:
+        TopicArn: !Ref AppointmentTopic
+        Protocol: sqs
+        Endpoint: !GetAtt SqsPE.Arn
+        FilterPolicy:
+          countryISO:
+            - PE
+
+    SqsCLSubscription:
+      Type: AWS::SNS::Subscription
+      Properties:
+        TopicArn: !Ref AppointmentTopic
+        Protocol: sqs
+        Endpoint: !GetAtt SqsCL.Arn
+        FilterPolicy:
+          countryISO:
+            - CL
+
+    AppointmentBus:
+      Type: AWS::Events::EventBus
+      Properties:
+        Name: appointment-bus
+
+    SqsConfirmationRule:
+      Type: AWS::Events::Rule
+      Properties:
+        EventBusName: !Ref AppointmentBus
+        EventPattern:
+          source:
+            - appointment.service
+          detail-type:
+            - AppointmentConfirmed
+        Targets:
+          - Arn: !GetAtt SqsConfirmation.Arn
+            Id: SqsConfirmationTarget
+
+    SqsConfirmationPolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues:
+          - !Ref SqsConfirmation
+        PolicyDocument:
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: events.amazonaws.com
+              Action: sqs:SendMessage
+              Resource: !GetAtt SqsConfirmation.Arn
+
+    SqsPEPolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues:
+          - !Ref SqsPE
+        PolicyDocument:
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: sns.amazonaws.com
+              Action: sqs:SendMessage
+              Resource: !GetAtt SqsPE.Arn
+
+    SqsCLPolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues:
+          - !Ref SqsCL
+        PolicyDocument:
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: sns.amazonaws.com
+              Action: sqs:SendMessage
+              Resource: !GetAtt SqsCL.Arn

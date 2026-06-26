@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(aws logs *)",
+      "Bash(curl -s -X POST https://or6x3ej2r0.execute-api.us-east-1.amazonaws.com/appointments -H 'Content-Type: application/json' -d '{\"insuredId\": \"00123\", \"scheduleId\": 100, \"countryISO\": \"PE\"}')",
+      "Bash(curl -s https://or6x3ej2r0.execute-api.us-east-1.amazonaws.com/appointments/00123)",
+      "Bash(curl -s -X POST https://or6x3ej2r0.execute-api.us-east-1.amazonaws.com/appointments -H 'Content-Type: application/json' -d '{\"insuredId\": \"00456\", \"scheduleId\": 200, \"countryISO\": \"CL\"}')",
+      "Bash(curl -s https://or6x3ej2r0.execute-api.us-east-1.amazonaws.com/appointments/00456)",
+      "Bash(curl -s -X POST https://or6x3ej2r0.execute-api.us-east-1.amazonaws.com/appointments -H 'Content-Type: application/json' -d '{\"insuredId\": \"00789\", \"scheduleId\": 300, \"countryISO\": \"PE\"}')",
+      "Bash(curl -s https://or6x3ej2r0.execute-api.us-east-1.amazonaws.com/appointments/00789)"
+    ]
+  }
+}
